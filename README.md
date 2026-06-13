@@ -13,9 +13,9 @@ Most tokens in a coding session are spent typing code, which a cheaper model alr
 ## Install
 
 ```bash
-git clone https://github.com/<you>/arbiter ~/.claude/skills/arbiter
+git clone https://github.com/otmanm/arbiter ~/.claude/skills/arbiter
 # optional, so it also works when codex is the orchestrator:
-git clone https://github.com/<you>/arbiter ~/.codex/skills/arbiter
+git clone https://github.com/otmanm/arbiter ~/.codex/skills/arbiter
 ```
 
 The clone directory name (`arbiter`) becomes the skill name in Claude Code.
