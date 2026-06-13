@@ -1,0 +1,68 @@
+# arbiter.config.yml
+# Your executor + model ladder. Edit THIS file to choose which models do your coding.
+# Never edit SKILL.md. The premium Claude session running the skill is the ORCHESTRATOR;
+# it never appears as a rung here. It plans, reviews diffs, commits, and is the final
+# escape hatch when every rung below is exhausted.
+#
+# The dispatcher walks `ladder` top to bottom (sequential). The first rung that produces
+# a clean diff (and passes verify_command, if set) wins. A quota signal or a timeout is a
+# fall-through to the next rung. Requires: codex, opencode, git, yq, and GNU `timeout`
+# (or `gtimeout` from coreutils on macOS).
+
+version: 1
+
+policy:
+  dispatch: sequential          # sequential only in v1 (parallel is a future version)
+  default_timeout_s: 600        # hard wall-clock cap per rung; wraps each CLI in `timeout`
+  strikes_before_escape: 2      # how many times YOU re-dispatch a wrong diff with feedback
+                                #   before writing the code yourself (orchestrator-level)
+  verify_command: null          # null  -> the orchestrator reviews the diff (locked default)
+                                #   or a shell command (e.g. "pytest -q") run inside the
+                                #   worktree as an automated acceptance gate
+
+# Signals that mean a rung is unavailable / out of quota -> fall through immediately.
+# Matched case-insensitively against the rung's stdout + stderr. Anchored on purpose:
+# never bare "402"/"429" (those would false-match line numbers or test data in a diff).
+quota_dead_signals:
+  - "insufficient_quota"
+  - "usage_limit_reached"
+  - "No auth credentials"
+  - "AI_APICallError"
+  - '"type":"error"'
+  - "HTTP 402"
+  - "429 Too Many Requests"
+
+# THE LADDER. Ordered top (cheapest idle quota) to bottom (last resort before you).
+# Each rung: an executor + the exact model string + how hard it thinks.
+ladder:
+
+  - id: tier1-codex
+    enabled: true
+    executor: codex                       # the `codex exec` CLI
+    model: gpt-5.5                         # codex exec -m <model>
+    reasoning_effort: xhigh               # -c model_reasoning_effort="xhigh"
+    timeout_s: 900
+    # Auth = your ChatGPT/Codex subscription. This is the idle-quota rung.
+
+  - id: tier2-opencode-openai
+    enabled: true
+    executor: opencode                    # `opencode run`
+    model: openai/gpt-5.2-codex           # opencode run -m provider/model
+    variant: high                         # --variant <provider-specific effort>
+    timeout_s: 600
+    # Needs OpenAI auth in opencode (opencode-openai-codex-auth plugin + `opencode auth login`).
+
+  - id: tier3-ollama-cloud
+    enabled: false                        # OFF by default. Opt-in: needs a key and credits.
+    executor: opencode                    # reached via OpenCode's ollama-cloud provider block
+    model: ollama-cloud/qwen3-coder:480b-cloud   # runs on Ollama GPUs, not your RAM
+    variant: null
+    timeout_s: 600
+    requires_env: [OLLAMA_API_KEY]        # rung auto-skips if this env var is not set
+
+# Optional: pin a starting rung per task type, without editing the ladder.
+# The orchestrator may also pass `--rung <id>` at dispatch time (highest priority).
+overrides:
+  by_task_type:
+    boilerplate: tier3-ollama-cloud
+    refactor-large: tier2-opencode-openai
